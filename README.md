@@ -154,3 +154,17 @@ connections by reconnecting the proxy, then manually retry the affected page.
 If it still fails, record the site domain, challenge hostname, selected node,
 matched rule, client version and any Cloudflare error/Ray ID. The changes do not
 automate or bypass the human verification itself.
+
+### Mojie bookmark
+
+The Homepage bookmark points at `https://mojie.me/#/dashboard`. The observed
+upstream profile contains `DOMAIN,mojie.me,DIRECT` before its general mojie rule.
+A direct request timed out during diagnosis; a proxied request reached Cloudflare
+and returned its normal browser challenge (HTTP 403 with `cf-mitigated: challenge`).
+That response proves challenge delivery, not a successful verification/login.
+
+`mojie.me` is now a `DOMAIN-SUFFIX` managed rule in the same ChatGPT group as the
+challenge endpoints. `verification_site_domains` lists domains whose conflicting
+exact/child route and DNS policies must be removed. Other provider domains and
+subscription endpoints are not automatically added. The Homepage bookmark itself
+is unchanged because the existing address is reachable through a proxy.

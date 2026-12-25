@@ -83,31 +83,32 @@ def apply_gpt_policy(
         result["proxy-groups"].append(group)
     rules = [f"{rule},{name}" for rule in policy["rules"]]
     keys = set(policy["rules"])
-    challenge_zones = ("challenges.cloudflare.com", "challenges.cloudflare-cn.com")
+    consistent_zones = ("challenges.cloudflare.com", "challenges.cloudflare-cn.com",
+                        *policy.get("verification_site_domains", []))
 
-    def in_challenge_zone(domain: str) -> bool:
+    def in_consistent_zone(domain: str) -> bool:
         domain = domain.strip().lower().rstrip(".")
-        return any(domain == zone or domain.endswith("." + zone) for zone in challenge_zones)
+        return any(domain == zone or domain.endswith("." + zone) for zone in consistent_zones)
 
-    def conflicting_challenge_rule(rule: Any) -> bool:
+    def conflicting_consistent_rule(rule: Any) -> bool:
         fields = [part.strip() for part in str(rule).split(",")]
-        return len(fields) >= 3 and fields[0].upper() in {"DOMAIN", "DOMAIN-SUFFIX"} and in_challenge_zone(fields[1])
+        return len(fields) >= 3 and fields[0].upper() in {"DOMAIN", "DOMAIN-SUFFIX"} and in_consistent_zone(fields[1])
 
     result["rules"] = rules + [r for r in result.get("rules", [])
                                 if ",".join(str(r).split(",")[:2]) not in keys
-                                and not conflicting_challenge_rule(r)]
+                                and not conflicting_consistent_rule(r)]
     result["mode"] = "rule"
     dns = result.setdefault("dns", {})
     dns["enable"] = True
     dns.setdefault("proxy-server-nameserver", policy["node_dns_servers"])
     dns_policy = dns.setdefault("nameserver-policy", {})
     # Exact/child DNS policies can outrank a wildcard suffix policy. Remove only
-    # challenge namespace conflicts, preserving unrelated Cloudflare DNS rules.
+    # verification site/challenge conflicts, preserving unrelated DNS rules.
     for key in list(dns_policy):
         normalized = str(key)
         if normalized.startswith(("+.", "*.")):
             normalized = normalized[2:]
-        if in_challenge_zone(normalized):
+        if in_consistent_zone(normalized):
             del dns_policy[key]
     resolver = policy["dns_server"] + f"#{name}&disable-ipv6=true&disable-qtype-65=true"
     for rule in policy["rules"]:

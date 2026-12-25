@@ -132,3 +132,28 @@ class ChallengeRoutingTests(unittest.TestCase):
         self.assertIn('DOMAIN-SUFFIX,challenges.cloudflare.com,ChatGPT,force-remote-dns',text)
         self.assertIn('DOMAIN-SUFFIX,challenges.cloudflare-cn.com,ChatGPT,force-remote-dns',text)
         self.assertNotIn('DOMAIN,challenges.cloudflare.com,Copilot',text)
+
+class MojieRoutingTests(unittest.TestCase):
+    def test_mojie_direct_and_auto_rules_cannot_split_challenge_route(self):
+        data=source()
+        data['rules'][:0]=['DOMAIN,mojie.me,DIRECT','DOMAIN,api.mojie.me,DIRECT',
+                          'DOMAIN-KEYWORD,mojie,自动选择']
+        data['dns']['nameserver-policy'].update({'mojie.me':'system','api.mojie.me':'system'})
+        fixed=app.apply_gpt_policy(data)
+        for host in ['mojie.me','api.mojie.me','challenges.cloudflare.com']:
+            for rule in fixed['rules']:
+                f=rule.split(',')
+                if (f[0]=='DOMAIN' and f[1]==host) or (f[0]=='DOMAIN-SUFFIX' and (host==f[1] or host.endswith('.'+f[1]))):
+                    self.assertEqual(f[2],'ChatGPT');break
+            else:self.fail('No route for '+host)
+        self.assertNotIn('DOMAIN,mojie.me,DIRECT',fixed['rules'])
+        self.assertNotIn('DOMAIN,api.mojie.me,DIRECT',fixed['rules'])
+        self.assertNotIn('mojie.me',fixed['dns']['nameserver-policy'])
+        self.assertIn('#ChatGPT',fixed['dns']['nameserver-policy']['+.mojie.me'][0])
+        self.assertEqual(app.apply_gpt_policy(fixed),fixed)
+
+    def test_shadowrocket_mojie_remote_dns_and_priority(self):
+        data=source();data['rules'].insert(0,'DOMAIN,mojie.me,DIRECT')
+        text=app.shadowrocket_config('2001:db8::1',data,data['proxies'])
+        self.assertIn('DOMAIN-SUFFIX,mojie.me,ChatGPT,force-remote-dns',text)
+        self.assertNotIn('DOMAIN,mojie.me,DIRECT',text)
