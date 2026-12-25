@@ -46,7 +46,7 @@ class GPTPolicyTests(unittest.TestCase):
         self.assertTrue(r['ipv6'])
         self.assertTrue(r['dns']['ipv6'])
         self.assertEqual(r['dns']['nameserver-policy']['+.example.org'], 'system')
-        for key in ['+.chatgpt.com', '+.openai.com', '+.workos.com', 'challenges.cloudflare.com']:
+        for key in ['+.chatgpt.com', '+.openai.com', '+.workos.com', '+.challenges.cloudflare.com', '+.challenges.cloudflare-cn.com']:
             v = r['dns']['nameserver-policy'][key][0]
             self.assertIn('#ChatGPT&disable-ipv6=true&disable-qtype-65=true', v)
         self.assertTrue(all('#DIRECT' in x for x in r['dns']['proxy-server-nameserver']))
@@ -87,3 +87,48 @@ class GPTPolicyTests(unittest.TestCase):
         self.assertIn('新加坡-优化-GPT', line)
         self.assertNotIn('美国LA-优化-GPT', line)
         self.assertNotIn('节点选择', line)
+
+
+class ChallengeRoutingTests(unittest.TestCase):
+    def test_challenge_domains_and_children_share_site_policy(self):
+        data = source()
+        data['rules'][:0] = [
+            'DOMAIN-SUFFIX,challenges.cloudflare.com,Copilot',
+            'DOMAIN,child.challenges.cloudflare.com,DIRECT',
+            'DOMAIN-SUFFIX,challenges.cloudflare-cn.com,REJECT',
+            'DOMAIN,static.cloudflareinsights.com,Copilot',
+        ]
+        result = app.apply_gpt_policy(data)
+        def route(domain):
+            for rule in result['rules']:
+                f = rule.split(',')
+                if f[0] == 'DOMAIN' and f[1] == domain: return f[2]
+                if f[0] == 'DOMAIN-SUFFIX' and (domain == f[1] or domain.endswith('.'+f[1])): return f[2]
+        for domain in ['chatgpt.com','challenges.cloudflare.com','child.challenges.cloudflare.com',
+                       'challenges.cloudflare-cn.com','child.challenges.cloudflare-cn.com']:
+            self.assertEqual(route(domain),'ChatGPT')
+        self.assertEqual(route('static.cloudflareinsights.com'),'Copilot')
+        self.assertNotIn('DOMAIN,child.challenges.cloudflare.com,DIRECT',result['rules'])
+
+    def test_exact_dns_conflicts_do_not_override_challenge_suffix(self):
+        data = source()
+        data['dns']['nameserver-policy'].update({
+            'challenges.cloudflare.com':'system',
+            'child.challenges.cloudflare.com':'system',
+            '*.challenges.cloudflare-cn.com':'system',
+            '+.cloudflare.com':'system',
+        })
+        result = app.apply_gpt_policy(data)
+        policies = result['dns']['nameserver-policy']
+        for key in ['challenges.cloudflare.com','child.challenges.cloudflare.com','*.challenges.cloudflare-cn.com']:
+            self.assertNotIn(key,policies)
+        self.assertEqual(policies['+.cloudflare.com'],'system')
+        self.assertIn('#ChatGPT',policies['+.challenges.cloudflare-cn.com'][0])
+        self.assertEqual(app.apply_gpt_policy(result),result)
+
+    def test_shadowrocket_includes_complete_challenge_namespace(self):
+        data = source()
+        text = app.shadowrocket_config('2001:db8::1',data,data['proxies'])
+        self.assertIn('DOMAIN-SUFFIX,challenges.cloudflare.com,ChatGPT,force-remote-dns',text)
+        self.assertIn('DOMAIN-SUFFIX,challenges.cloudflare-cn.com,ChatGPT,force-remote-dns',text)
+        self.assertNotIn('DOMAIN,challenges.cloudflare.com,Copilot',text)

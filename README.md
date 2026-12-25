@@ -126,3 +126,31 @@ this file and receives the configured values from its environment-variable setti
 - The URL token protects the subscription endpoint. Treat the full subscription URL as a secret; anyone with it can retrieve the returned configuration.
 - The endpoint does not persist generated output. Therefore restarts and deploys cannot lose the current host address.
 - The service deliberately does not use `physicalAddress`: that field is a ZeroTier member ID, not an IPv6 address.
+
+## Cloudflare verification routing
+
+Cloudflare documents that using different source IPs for a challenge and its
+solution can cause verification loops:
+https://developers.cloudflare.com/cloudflare-challenges/concepts/how-challenges-work/
+
+The GPT policy now owns both `challenges.cloudflare.com` and
+`challenges.cloudflare-cn.com` as **suffix** rules, including their subdomains.
+It removes conflicting exact/suffix rules and exact/child DNS policies within
+these two challenge namespaces. These requests and DNS use the same ChatGPT
+group as the managed ChatGPT sites. Unrelated Cloudflare CDN domains, IP ranges,
+managed server DIRECT rules and other website policies are preserved.
+
+This fixes the previous root-only override, which left child challenge requests
+and more-specific DNS policies on another upstream policy. It is not a universal
+fix for every Cloudflare-protected website: a site routed through Copilot, the
+general selector or DIRECT can still have a different exit from ChatGPT. Identify
+the affected site and align its rule and these shared challenge endpoints with
+the same stable exit; one shared endpoint cannot infer the originating browser
+tab from an HTTPS hostname rule. Do not blanket-route all Cloudflare addresses.
+
+A successful configuration test or HTTP request is not proof of a successful
+browser challenge. Refresh and activate the updated client profile, clear old
+connections by reconnecting the proxy, then manually retry the affected page.
+If it still fails, record the site domain, challenge hostname, selected node,
+matched rule, client version and any Cloudflare error/Ray ID. The changes do not
+automate or bypass the human verification itself.

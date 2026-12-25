@@ -26,7 +26,10 @@ rules:
 - DOMAIN-SUFFIX,intercomcdn.com
 - DOMAIN-SUFFIX,ct.sendgrid.net
 - DOMAIN,workos.imgix.net
-- DOMAIN,challenges.cloudflare.com
+# Shared verification endpoints: route the full challenge namespace consistently.
+# Do not proxy all Cloudflare CDN domains or IP ranges.
+- DOMAIN-SUFFIX,challenges.cloudflare.com
+- DOMAIN-SUFFIX,challenges.cloudflare-cn.com
 - DOMAIN,humb.apple.com
 - DOMAIN,js.stripe.com
 - DOMAIN,o207216.ingest.sentry.io
